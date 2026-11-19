@@ -178,8 +178,8 @@ returned the recognized CGI acknowledgement and was followed by a remotely
 observed interval of unavailability and restored access. Its duration was
 unmeasured. Post-reboot uptime and physical inspection were unrecorded. The
 owner considered the trials satisfactory and closed this validation round.
-Evidence is limited to that model and firmware. Minimum permissions, other
-models and QuTS hero remain unverified.
+Direct library trials are limited to that model and firmware. Minimum
+permissions, other models and QuTS hero remain unverified.
 
 Later trials on the same NAS recorded an unresolved improper-shutdown incident
 after both the HA button and native QTS web shutdown. In the native-interface
@@ -189,6 +189,14 @@ while HA remained running. QTS reported an improper previous shutdown at
 and clean physical completion remains unestablished. The owner authorized
 continuing PR preparation with the implementation and this limitation recorded.
 See the [subsequent device observations](docs/power-api-evidence.md#subsequent-shutdown-incident-and-native-interface-comparison).
+
+After a later firmware update and service startup, the owner shut down through
+the official QTS interface and observed that the NAS remained off. Our HA Wake
+button then recovered it normally, with only historical warnings in QuLog.
+The problem did not recur in that sequence. The new firmware version remains
+unconfirmed, and HA-initiated shutdown with that firmware remains untested.
+The internal cause remains unidentified. See the
+[post-update observation](docs/power-api-evidence.md#observation-after-a-firmware-update).
 
 ## HTTPS / Self-Signed Certificates
 

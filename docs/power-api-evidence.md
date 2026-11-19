@@ -132,6 +132,22 @@ authorized retaining the implementation and proceeding with PR review and
 preparation with this limitation documented. The earlier Python trials retain
 their original observations and source fingerprints.
 
+## Observation after a firmware update
+
+The owner subsequently updated the QNAP NAS firmware, waited for reboot and
+service startup, and selected shutdown in the official QTS web interface.
+The NAS powered off and remained off. The owner then pressed our Home
+Assistant Wake button, observed a normal boot and reported that QTS showed
+no new improper-shutdown warning. QuLog retained only the earlier warnings.
+
+The recorded result is that the problem did not recur after updating the
+firmware. The new firmware version and trial time remain unconfirmed. This
+owner-supplied observation concerns native QTS shutdown followed by HA WOL.
+Shutdown through the HA button with the new firmware remains untested. The
+internal cause remains unidentified and the earlier records retain their
+individual provenance. The firmware provenance above concerns the earlier
+5.2.11.3661 investigation.
+
 ## Response classification
 
 The first draft discarded every successfully read body and unconditionally
