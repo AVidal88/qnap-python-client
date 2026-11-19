@@ -181,6 +181,15 @@ owner considered the trials satisfactory and closed this validation round.
 Evidence is limited to that model and firmware. Minimum permissions, other
 models and QuTS hero remain unverified.
 
+Later trials on the same NAS recorded an unresolved improper-shutdown incident
+after both the HA button and native QTS web shutdown. In the native-interface
+comparison, the owner physically observed power-off and automatic startup
+while HA remained running. QTS reported an improper previous shutdown at
+2026-11-19 16:13:34 Argentina time (UTC−03:00). The root cause remains unknown
+and clean physical completion remains unestablished. The owner authorized
+continuing PR preparation with the implementation and this limitation recorded.
+See the [subsequent device observations](docs/power-api-evidence.md#subsequent-shutdown-incident-and-native-interface-comparison).
+
 ## HTTPS / Self-Signed Certificates
 
 ```python

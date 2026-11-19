@@ -6,6 +6,11 @@ one accepted reboot request and a remotely observed loss and restoration of
 access. The owner considered both trials satisfactory and closed this
 validation round. These observations concern a QNAP NAS with QTS 5.2.11.3661.
 
+Subsequent HA and native-QTS observations identified an unresolved shutdown
+incident on that device. They are recorded separately below and retain their
+own physical-outcome limits. The owner authorized continued PR preparation
+with the current implementation and this limitation documented.
+
 ## Firmware provenance
 
 The target is a QNAP NAS with QTS 5.2.11.3661, as reported by the owner.
@@ -102,6 +107,30 @@ and the execution-hash comparison are recorded in
 
 The reported equality of sanitized preflight and shutdown summaries leaves
 the identity of the complete XML documents undetermined.
+
+## Subsequent shutdown incident and native-interface comparison
+
+On 2026-11-16, the owner reported a shutdown-button trial from HA beta
+`3.3.0-beta.1`, distribution `historical trial`, whose vendored SDK is `5224db5`.
+QTS logged shutdown starting, followed at the next startup by an improper
+previous shutdown warning. The cause of the later startup remains unidentified.
+This observation records initiation and the warning independently of the
+earlier Python shutdown trial.
+
+On 2026-11-19, the owner initiated shutdown through the official QTS web
+interface while physically beside the QNAP NAS. The owner observed power-off
+and subsequent automatic startup. QTS again reported
+`[Power] The system was not shutdown properly last time`, at 16:13:34 Argentina
+time (UTC−03:00). Home Assistant remained running throughout this comparison.
+The exact command time, physical transition times and duration were unrecorded.
+
+The native-interface evidence consists of the owner's report and transcribed
+warning. It has no associated library invocation, execution fingerprint or
+captured CGI response. The symptom has been reported through both initiation
+paths. Its cause and clean physical completion remain unresolved. The owner
+authorized retaining the implementation and proceeding with PR review and
+preparation with this limitation documented. The earlier Python trials retain
+their original observations and source fingerprints.
 
 ## Response classification
 
