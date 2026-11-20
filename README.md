@@ -194,9 +194,15 @@ After a later firmware update and service startup, the owner shut down through
 the official QTS interface and observed that the NAS remained off. Our HA Wake
 button then recovered it normally, with only historical warnings in QuLog.
 The problem did not recur in that sequence. The new firmware version remains
-unconfirmed, and HA-initiated shutdown with that firmware remains untested.
-The internal cause remains unidentified. See the
+unconfirmed. The internal cause remains unidentified. See the
 [post-update observation](docs/power-api-evidence.md#observation-after-a-firmware-update).
+
+In a subsequent physical test of HA beta `3.3.0-beta.2`, the owner confirmed
+that Shutdown powered the NAS off and it remained off, Wake produced a normal
+boot, and button availability changed as expected. Reboot from the HA button
+awaits its own confirmation. These three positive results retain separate
+provenance from the preceding native-QTS and Python trials. See the
+[physical beta.2 observation](docs/power-api-evidence.md#physical-home-assistant-beta2-observation).
 
 ## HTTPS / Self-Signed Certificates
 

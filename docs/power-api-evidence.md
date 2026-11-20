@@ -143,10 +143,27 @@ no new improper-shutdown warning. QuLog retained only the earlier warnings.
 The recorded result is that the problem did not recur after updating the
 firmware. The new firmware version and trial time remain unconfirmed. This
 owner-supplied observation concerns native QTS shutdown followed by HA WOL.
-Shutdown through the HA button with the new firmware remains untested. The
-internal cause remains unidentified and the earlier records retain their
+At that stage, shutdown through the HA button with the new firmware was pending.
+The internal cause remains unidentified and the earlier records retain their
 individual provenance. The firmware provenance above concerns the earlier
 5.2.11.3661 investigation.
+
+## Physical Home Assistant beta.2 observation
+
+The owner subsequently completed a physical test of HA beta `3.3.0-beta.2`,
+distribution `historical trial`, with the exact library candidate `5224db5` privately
+included in the integration. The owner pressed Shutdown in HA and observed
+that the NAS powered off and remained off. Pressing Wake in HA then produced
+a normal boot. The buttons became available and temporarily unavailable as
+expected.
+
+These three owner-reported outcomes constitute positive physical validation
+of shutdown, wake and availability for that beta. The exact updated firmware
+version and trial time remain unconfirmed. Reboot from the HA button awaits
+its own confirmation. The earlier Python reboot observation retains its
+historical scope. The preceding native-QTS comparison and earlier incident
+records retain their individual provenance, and the internal cause remains
+unidentified.
 
 ## Response classification
 
