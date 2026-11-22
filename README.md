@@ -204,6 +204,18 @@ awaits its own confirmation. These three positive results retain separate
 provenance from the preceding native-QTS and Python trials. See the
 [physical beta.2 observation](docs/power-api-evidence.md#physical-home-assistant-beta2-observation).
 
+In a later report received on 2026-11-22, the owner again saw the improper
+previous shutdown warning after requesting Shutdown through HA. The owner
+was not performing work on the NAS and confirmed that it restarted automatically.
+The supplied QuLog screenshot records shutdown starting at 18:19:10, an improper
+shutdown warning at 18:24:24 and system startup at 18:24:25 on 2026-11-22.
+These are displayed log times with timezone unconfirmed. The owner confirmed
+the current firmware as QTS `5.2.11.3683`. The integration version for this
+occurrence remains unconfirmed.
+The earlier successful trials retain their individual outcomes. Clean physical
+completion in this occurrence and its internal cause remain unresolved. See the
+[recurrence report](docs/power-api-evidence.md#recurrence-report-received-2026-11-22).
+
 ## HTTPS / Self-Signed Certificates
 
 ```python

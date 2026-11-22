@@ -165,6 +165,44 @@ historical scope. The preceding native-QTS comparison and earlier incident
 records retain their individual provenance, and the internal cause remains
 unidentified.
 
+## Recurrence report received 2026-11-22
+
+The owner reported the warning
+`[Power] The system was not shutdown properly last time` again after pressing
+Shutdown in Home Assistant. The owner was not performing work on the NAS when
+requesting shutdown. That statement records the owner's usage. NAS service
+activity remains unmeasured.
+
+The owner subsequently confirmed automatic restart and supplied a QuLog
+screenshot for 2026-11-22. The following times are transcribed as displayed.
+The screenshot's timezone reference remains unconfirmed. Account identifiers
+and private network details are omitted.
+
+| Displayed time | Recorded event |
+| --- | --- |
+| 18:19:10 | `[Power] Shutting down NAS.` |
+| 18:19:21 | `Stopped Network & Virtual Switch.` |
+| 18:24:24 | `[Power] The system was not shutdown properly last time.` |
+| 18:24:24 | Network initialization |
+| 18:24:25 | `[Power] The system has started.` |
+| 18:24:25 | Gateway restoration |
+
+The interval from the shutdown-start entry to the startup entry is 5 minutes
+15 seconds. A complete physical power-off point and the time spent powered off
+remain unrecorded. The owner confirmed the current firmware as QTS
+`5.2.11.3683`. This confirmation belongs to the current recurrence. The static
+firmware analysis above identifies `5.2.11.3661`, and the preceding observations
+retain their recorded firmware limits. The integration version for this
+occurrence remains unconfirmed. The last published integration beta is
+`3.3.0-beta.2`. Its source fingerprints identify the earlier documented trial.
+Execution fingerprints for this occurrence remain unrecorded.
+
+The sources are the owner's report and supplied QuLog screenshot. The CGI
+response and request count were not captured in that evidence. The earlier
+native-QTS observation after firmware update and positive beta.2 trial retain
+their recorded outcomes. Clean physical completion in this occurrence and its
+internal cause remain unresolved.
+
 ## Response classification
 
 The first draft discarded every successfully read body and unconditionally
