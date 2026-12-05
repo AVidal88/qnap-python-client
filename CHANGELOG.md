@@ -2,6 +2,26 @@
 
 All notable changes to `qnap-client` will be documented here.
 
+## [1.1.1] - 2026-12-05
+
+### Fixed
+- `get_system_health()` read `sysHealth/status` at the document root. On QTS 5.2.x
+  (confirmed live on a TS-464eU) it's nested under `func/ownContent/sysHealth/status`
+  instead, so the call always silently fell back to the `"Unknown"` default. Now checks
+  the nested path first, falling back to the root-level path for older firmware.
+- `get_memory_stats()` read a `memory_status` block that doesn't exist on QTS 5.2.x;
+  `total_memory`/`free_memory` live directly on `func/ownContent/root` as decimal-string
+  megabytes (e.g. `"7735.0"`), which `int()` rejected outright even when found. Both
+  shapes are now supported, parsed with `float()`.
+- `get_volumes()` read `sizeTotal`/`sizeUsed`/`sizeFree` from `volumeList/volume`, which
+  on QTS 5.2.x carries no size fields at all — the real totals (`total_size`/`free_size`,
+  in bytes) live in a sibling `volumeUseList/volumeUse` block, joined back to a volume by
+  its shared `volumeValue`. Both shapes are now supported.
+- `get_all()`'s internal `_unwrap` logged a per-field fetch failure at `WARNING` with only
+  `str(exc)`, which is why none of the above showed up as errors in Home Assistant logs
+  despite every affected call actually throwing. Now logs at `ERROR` with the failing
+  call's name and the full exception (`exc_info`).
+
 ## [1.0.3] - 2026-05-05
 
 ### Fixed

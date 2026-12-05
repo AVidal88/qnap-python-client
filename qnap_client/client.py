@@ -228,7 +228,14 @@ class QnapClient:
             {"subfunc": "sysinfo", "sysHealth": "1"},
         )
         root = self._root(text)
-        status = root.get("sysHealth", {}).get("status", "Unknown")
+        # Most firmwares (QTS 5.2.x on at least TS-464eU) nest this under
+        # func/ownContent/sysHealth rather than at the document root.
+        inner = root.get("func", {}).get("ownContent", {})
+        status = (
+            inner.get("sysHealth", {}).get("status")
+            or root.get("sysHealth", {}).get("status")
+            or "Unknown"
+        )
         return SystemHealth(status=status)
 
     async def get_cpu_stats(self) -> CpuStats:
@@ -263,17 +270,21 @@ class QnapClient:
         )
         root = self._root(text)
         mem = root.get("memory_status", {})
+        # QTS 5.2.x (e.g. TS-464eU) has no memory_status block at all; the
+        # totals live directly on func/ownContent/root as decimal-string
+        # megabytes ("7735.0"), which int() rejects outright.
+        inner = root.get("func", {}).get("ownContent", {}).get("root", {})
 
-        def _mb(key: str) -> int:
-            raw = mem.get(key, "0")
+        def _mb(key: str, inner_key: str) -> int:
+            raw = mem.get(key) if mem.get(key) is not None else inner.get(inner_key, "0")
             try:
-                return int(raw)
+                return round(float(raw))
             except (ValueError, TypeError):
                 return 0
 
-        total = _mb("total")
-        free = _mb("free")
-        used = total - free if total >= free else _mb("used")
+        total = _mb("total", "total_memory")
+        free = _mb("free", "free_memory")
+        used = total - free if total >= free else _mb("used", "used_memory")
         return MemoryStats(total_mb=total, free_mb=free, used_mb=used)
 
     async def get_network_interfaces(self) -> list[NetworkInterface]:
@@ -426,25 +437,42 @@ class QnapClient:
         if isinstance(vols_raw, dict):
             vols_raw = [vols_raw]
 
+        # On QTS 5.2.x (e.g. TS-464eU), volumeList/volume carries no size
+        # fields at all (no sizeTotal/sizeUsed/sizeFree) — the actual bytes
+        # live in a sibling volumeUseList/volumeUse block, matched back to
+        # a volume by its shared volumeValue.
+        use_raw = root.get("volumeUseList", {}).get("volumeUse", [])
+        if isinstance(use_raw, dict):
+            use_raw = [use_raw]
+        use_by_value = {
+            u.get("volumeValue"): u for u in use_raw if isinstance(u, dict)
+        }
+
         results: list[VolumeStats] = []
         for vol in vols_raw:
             if not isinstance(vol, dict):
                 continue
 
-            def _bytes(key: str) -> int:
-                raw = vol.get(key, "0")
+            def _int(source: dict, key: str) -> int:
+                raw = source.get(key, "0")
                 try:
                     return int(raw)
                 except (ValueError, TypeError):
                     return 0
 
+            use = use_by_value.get(vol.get("volumeValue"), {})
+
+            total = _int(vol, "sizeTotal") or _int(use, "total_size")
+            free = _int(vol, "sizeFree") or _int(use, "free_size")
+            used = _int(vol, "sizeUsed") or (total - free if total >= free else 0)
+
             results.append(
                 VolumeStats(
                     name=vol.get("volumeLabel", vol.get("label", "")),
-                    total_bytes=_bytes("sizeTotal"),
-                    used_bytes=_bytes("sizeUsed"),
-                    free_bytes=_bytes("sizeFree"),
-                    status=vol.get("status", ""),
+                    total_bytes=total,
+                    used_bytes=used,
+                    free_bytes=free,
+                    status=vol.get("status", vol.get("volumeStatus", "")),
                 )
             )
         return results
@@ -558,21 +586,33 @@ class QnapClient:
             return_exceptions=True,
         )
 
-        def _unwrap(result: Any, default: Any) -> Any:
+        def _unwrap(result: Any, default: Any, label: str) -> Any:
             if isinstance(result, Exception):
-                _LOGGER.warning("get_all partial failure: %s", result)
+                _LOGGER.error(
+                    "get_all: %s failed, using default %r: %s",
+                    label,
+                    default,
+                    result,
+                    exc_info=result,
+                )
                 return default
             return result
 
         return NasData(
-            system_info=_unwrap(system_info, SystemInfo("", "", "", "", 0)),
-            system_health=_unwrap(system_health, SystemHealth("Unknown")),
-            cpu=_unwrap(cpu, CpuStats(usage_percent=0.0)),
-            memory=_unwrap(memory, MemoryStats(0, 0, 0)),
-            network_interfaces=_unwrap(network_interfaces, []),
-            drives=_unwrap(drives, []),
-            volumes=_unwrap(volumes, []),
-            firmware=_unwrap(firmware, None),
-            fans=_unwrap(fans, []),
-            external_drives=_unwrap(external_drives, []),
+            system_info=_unwrap(
+                system_info, SystemInfo("", "", "", "", 0), "get_system_info"
+            ),
+            system_health=_unwrap(
+                system_health, SystemHealth("Unknown"), "get_system_health"
+            ),
+            cpu=_unwrap(cpu, CpuStats(usage_percent=0.0), "get_cpu_stats"),
+            memory=_unwrap(memory, MemoryStats(0, 0, 0), "get_memory_stats"),
+            network_interfaces=_unwrap(
+                network_interfaces, [], "get_network_interfaces"
+            ),
+            drives=_unwrap(drives, [], "get_drive_health"),
+            volumes=_unwrap(volumes, [], "get_volumes"),
+            firmware=_unwrap(firmware, None, "get_firmware_update"),
+            fans=_unwrap(fans, [], "get_fans"),
+            external_drives=_unwrap(external_drives, [], "get_external_drives"),
         )

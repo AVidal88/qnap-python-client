@@ -26,7 +26,7 @@ from .models import (
     VolumeStats,
 )
 
-__version__ = "1.0.3"
+__version__ = "1.1.1"
 
 __all__ = [
     "QnapClient",
