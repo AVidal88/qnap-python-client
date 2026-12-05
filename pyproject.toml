@@ -29,6 +29,11 @@ dependencies = [
 dev = [
     "pytest>=8.0",
     "pytest-asyncio>=0.23",
+    # aioresponses 0.7.9 (latest) breaks on aiohttp>=3.10's ClientResponse
+    # signature change (TypeError: missing 'stream_writer'); cap aiohttp for
+    # the test venv only, the runtime dependency above stays unbounded so a
+    # host (e.g. Home Assistant) can supply any aiohttp>=3.9.0 it already has.
+    "aiohttp<3.10",
     "aioresponses>=0.7",
 ]
 
