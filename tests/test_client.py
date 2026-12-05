@@ -8,7 +8,7 @@ import pytest
 from aioresponses import aioresponses
 
 from qnap_client import QnapClient, QnapAuthError
-from qnap_client.models import FirmwareUpdate, SystemHealth, NetworkInterface
+from qnap_client.models import DriveHealth, FirmwareUpdate, SystemHealth, NetworkInterface
 
 
 BASE = "http://192.168.1.100:8080"
@@ -196,3 +196,54 @@ async def test_network_interfaces_parsed(client: QnapClient) -> None:
     assert eth0.link_status == "Up"
     assert eth0.max_speed == 1000
     assert eth0.mask == "255.255.255.0"
+
+
+# QTS 5.2.x shape (confirmed live on a TS-464eU): no hdList/hdInfo block at
+# all — per-drive temperature and metadata are flat numbered keys directly
+# on func/ownContent/root instead. No true SMART health status anywhere.
+HD_SMART_QTS52_FLAT = """<?xml version="1.0" encoding="UTF-8"?>
+<QDocRoot>
+  <func>
+    <ownContent>
+      <root>
+        <disk_num>4</disk_num>
+        <disk_installed1>1</disk_installed1>
+        <tempc1>30</tempc1>
+        <hd_pd_alias1>3.5" SATA SSD 1</hd_pd_alias1>
+        <disk_installed2>1</disk_installed2>
+        <tempc2>31</tempc2>
+        <hd_pd_alias2>3.5" SATA SSD 2</hd_pd_alias2>
+        <disk_installed3>0</disk_installed3>
+        <disk_installed4>1</disk_installed4>
+        <tempc4>32</tempc4>
+        <hd_pd_alias4>3.5" SATA SSD 4</hd_pd_alias4>
+      </root>
+    </ownContent>
+  </func>
+</QDocRoot>"""
+
+
+@pytest.mark.asyncio
+async def test_drive_health_qts52_flat_sysinfo_keys(client: QnapClient) -> None:
+    """get_drive_health falls back to flat sysinfo keys on QTS 5.2.x.
+
+    Regression test: this shape previously returned an empty list (no drive
+    entities created at all) because the parser only looked for a
+    hdList/hdInfo block that doesn't exist on this firmware. Also confirms
+    a non-installed slot (disk_installed3=0) is skipped and health stays
+    empty rather than being guessed.
+    """
+    with aioresponses() as m:
+        m.post(LOGIN_URL, body=LOGIN_OK)
+        m.get(RE_SYSINFO, body=HD_SMART_QTS52_FLAT)
+        await client._ensure_session()
+        await client.login()
+        drives = await client.get_drive_health()
+    assert len(drives) == 3
+    numbers = [d.drive_number for d in drives]
+    assert numbers == [1, 2, 4]
+    drive1 = next(d for d in drives if d.drive_number == 1)
+    assert isinstance(drive1, DriveHealth)
+    assert drive1.temperature == 30
+    assert drive1.model == '3.5" SATA SSD 1'
+    assert drive1.health == ""

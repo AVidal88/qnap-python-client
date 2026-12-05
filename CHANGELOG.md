@@ -2,6 +2,18 @@
 
 All notable changes to `qnap-client` will be documented here.
 
+## [1.1.3] - 2026-12-05
+
+### Fixed
+- `get_drive_health()` looked for a `hdList/hdInfo` block that doesn't exist
+  at all on QTS 5.2.x (confirmed live on a TS-464eU) — it always returned an
+  empty list, so no drive entities were ever created. Falls back to the
+  flat numbered keys QTS 5.2.x actually uses (`tempc{n}`, `hd_pd_alias{n}`,
+  `disk_installed{n}`, `disk_num`) when the structured block is absent.
+  This firmware has no true SMART health status anywhere in this response,
+  so `health` stays `""` rather than guessing one from the temperature
+  alert flag.
+
 ## [1.1.2] - 2026-12-05
 
 ### Fixed

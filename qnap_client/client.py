@@ -423,6 +423,38 @@ class QnapClient:
                     temperature=temp,
                 )
             )
+        if results:
+            return results
+
+        # QTS 5.2.x (confirmed live on a TS-464eU) has no hdList/hdInfo block
+        # at all. Per-drive temperature and metadata are flat numbered keys
+        # directly on func/ownContent/root instead (tempc{n}, hd_pd_alias{n},
+        # disk_installed{n}, disk_num). This response has no true SMART
+        # health status anywhere, so `health` stays "" rather than guessing
+        # one from the temperature alert flag.
+        inner = root.get("func", {}).get("ownContent", {}).get("root", {})
+        try:
+            disk_num = int(inner.get("disk_num", 0))
+        except (ValueError, TypeError):
+            disk_num = 0
+
+        for i in range(1, disk_num + 1):
+            if str(inner.get(f"disk_installed{i}", "0")) != "1":
+                continue
+            temp_raw = inner.get(f"tempc{i}")
+            try:
+                temp = int(temp_raw) if temp_raw not in (None, "", "--") else None
+            except (ValueError, TypeError):
+                temp = None
+
+            results.append(
+                DriveHealth(
+                    drive_number=i,
+                    model=inner.get(f"hd_pd_alias{i}", ""),
+                    health="",
+                    temperature=temp,
+                )
+            )
         return results
 
     async def get_volumes(self) -> list[VolumeStats]:
