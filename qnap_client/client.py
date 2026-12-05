@@ -495,10 +495,26 @@ class QnapClient:
             or root.get("firmware", {}).get("version", "")
             or ""
         )
-        # Latest version: only set if a newer version is available
-        latest = firmware_root.get("newVersion") or content.get("newVersion") or None
-        if latest == "" or latest == current:
+        # Latest version: only set if a newer version is available. QTS 5.2.x
+        # (confirmed live on a TS-464eU) nests it under ownContent/official/
+        # newVersion instead of directly on ownContent — "recommended" is
+        # often the literal string "none" even when an official update
+        # exists, so it's checked last, not first.
+        official = content.get("official", {})
+        recommended = content.get("recommended", {})
+        latest = (
+            firmware_root.get("newVersion")
+            or content.get("newVersion")
+            or official.get("newVersion")
+            or recommended.get("newVersion")
+            or None
+        )
+        if latest in ("", "none", None) or latest == current:
             latest = None
+        elif isinstance(latest, str):
+            # QTS reports this as "5.2.11.3683 Build 20261114"; keep just the
+            # version number so it reads consistently next to current_version.
+            latest = latest.split()[0]
 
         return FirmwareUpdate(current_version=current, latest_version=latest)
 

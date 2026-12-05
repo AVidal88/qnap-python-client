@@ -34,6 +34,21 @@ FIRMWARE_NO_NEW_VERSION = """<?xml version="1.0" encoding="UTF-8"?>
 FIRMWARE_UPDATE_AVAILABLE = """<?xml version="1.0" encoding="UTF-8"?>
 <QDocRoot><firmware><curVersion>5.1.0.2466</curVersion><newVersion>5.2.0.2500</newVersion></firmware></QDocRoot>"""
 
+# QTS 5.2.x shape (confirmed live on a TS-464eU): no top-level newVersion at
+# all — it's nested under func/ownContent/official/newVersion, with a
+# "recommended" block that reports the literal string "none" even though an
+# official update exists.
+FIRMWARE_UPDATE_QTS52_NESTED = """<?xml version="1.0" encoding="UTF-8"?>
+<QDocRoot>
+  <firmware><version>5.2.9</version></firmware>
+  <func>
+    <ownContent>
+      <official><newVersion>5.2.11.3683 Build 20261114</newVersion></official>
+      <recommended><newVersion>none</newVersion></recommended>
+    </ownContent>
+  </func>
+</QDocRoot>"""
+
 NET_TWO_IFACES = """<?xml version="1.0" encoding="UTF-8"?>
 <QDocRoot>
   <net>
@@ -139,6 +154,27 @@ async def test_firmware_update_available(client: QnapClient) -> None:
     assert isinstance(result, FirmwareUpdate)
     assert result.current_version == "5.1.0.2466"
     assert result.latest_version == "5.2.0.2500"
+
+
+@pytest.mark.asyncio
+async def test_firmware_update_qts52_nested_official_version(
+    client: QnapClient,
+) -> None:
+    """get_firmware_update finds newVersion nested under official on QTS 5.2.x.
+
+    Regression test: this shape previously left latest_version as None even
+    though an official update was available, because the parser only looked
+    for a top-level newVersion key.
+    """
+    with aioresponses() as m:
+        m.post(LOGIN_URL, body=LOGIN_OK)
+        m.get(RE_FIRM, body=FIRMWARE_UPDATE_QTS52_NESTED)
+        await client._ensure_session()
+        await client.login()
+        result = await client.get_firmware_update()
+    assert isinstance(result, FirmwareUpdate)
+    assert result.current_version == "5.2.9"
+    assert result.latest_version == "5.2.11.3683"
 
 
 @pytest.mark.asyncio

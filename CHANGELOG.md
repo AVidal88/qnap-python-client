@@ -2,6 +2,19 @@
 
 All notable changes to `qnap-client` will be documented here.
 
+## [1.1.2] - 2026-12-05
+
+### Fixed
+- `get_firmware_update()` only looked for `newVersion` directly on the
+  `firmware`/`ownContent` block. On QTS 5.2.x (confirmed live on a TS-464eU)
+  it's nested under `ownContent/official/newVersion` instead, with a
+  `recommended` block that reports the literal string `"none"` even when an
+  official update **is** available. The entity was reporting no update at
+  all despite one existing (5.2.9 → 5.2.11.3683). Now checks `official`
+  (and `recommended`) as fallbacks, treats `"none"` as no-update, and trims
+  the `" Build NNNNNNNN"` suffix QTS appends so it reads consistently next
+  to `current_version`.
+
 ## [1.1.1] - 2026-12-05
 
 ### Fixed
