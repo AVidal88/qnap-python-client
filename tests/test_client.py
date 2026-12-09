@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 import pytest
 from aioresponses import aioresponses
 
 from qnap_client import QnapClient, QnapAuthError
-from qnap_client.models import DriveHealth, FirmwareUpdate, SystemHealth, NetworkInterface
+from qnap_client.models import DriveHealth, FanStatus, FirmwareUpdate, SystemHealth, NetworkInterface
 
+
+FIXTURES = Path(__file__).parent / "fixtures"
 
 BASE = "http://192.168.1.100:8080"
 LOGIN_URL = f"{BASE}/cgi-bin/authLogin.cgi"
@@ -247,3 +250,27 @@ async def test_drive_health_qts52_flat_sysinfo_keys(client: QnapClient) -> None:
     assert drive1.temperature == 30
     assert drive1.model == '3.5" SATA SSD 1'
     assert drive1.health == ""
+
+
+@pytest.mark.asyncio
+async def test_fans_quts_hero_flat_sysinfo_keys(client: QnapClient) -> None:
+    """get_fans reads the flat sysfan keys QuTS hero sends.
+
+    Regression test: a TS-h1887XU-RP returned an empty list because the
+    parser only looked for a sysfan block, which this response doesn't have.
+    The fixture is a real sysinfo response from that NAS (QuTS hero
+    h5.2.10), with the hostname, serial number and addresses replaced.
+    """
+    body = (FIXTURES / "quts_hero_sysinfo.xml").read_text(encoding="utf-8")
+    with aioresponses() as m:
+        m.post(LOGIN_URL, body=LOGIN_OK)
+        m.get(RE_SYSINFO, body=body)
+        await client._ensure_session()
+        await client.login()
+        fans = await client.get_fans()
+    assert fans == [
+        FanStatus(fan_number=1, speed_rpm=7756),
+        FanStatus(fan_number=2, speed_rpm=7673),
+        FanStatus(fan_number=3, speed_rpm=7539),
+        FanStatus(fan_number=4, speed_rpm=7592),
+    ]

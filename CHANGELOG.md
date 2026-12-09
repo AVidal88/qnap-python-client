@@ -2,6 +2,16 @@
 
 All notable changes to `qnap-client` will be documented here.
 
+## [Unreleased]
+
+### Fixed
+- `get_fans()` returned an empty list on QuTS hero (TS-h1887XU-RP, h5.2.10
+  and h6.0.3). The response has no `sysfan` block; fan speeds are flat
+  numbered keys on `func/ownContent/root` (`sysfan_count`,
+  `sysfan1`..`sysfanN`). Falls back to those when the block is absent.
+  Tested against a real, sanitised sysinfo response
+  (`tests/fixtures/quts_hero_sysinfo.xml`).
+
 ## [1.1.3] - 2026-12-05
 
 ### Fixed

@@ -559,18 +559,36 @@ class QnapClient:
         root = self._root(text)
         fans_raw = root.get("sysfan", {})
 
-        if not isinstance(fans_raw, dict):
-            return []
-
         results: list[FanStatus] = []
-        for i, (_, val) in enumerate(fans_raw.items()):
-            if not isinstance(val, dict):
-                continue
+        if isinstance(fans_raw, dict):
+            for i, (_, val) in enumerate(fans_raw.items()):
+                if not isinstance(val, dict):
+                    continue
+                try:
+                    rpm = int(val.get("speed_rpm", val.get("rpm", 0)))
+                    results.append(FanStatus(fan_number=i + 1, speed_rpm=rpm))
+                except (ValueError, TypeError) as exc:
+                    _LOGGER.debug("Skipping fan entry %d: %s", i, exc)
+        if results:
+            return results
+
+        # QuTS hero (captured from a TS-h1887XU-RP on h5.2.10, same on h6.0.3)
+        # has no sysfan block. Fan speeds are flat numbered keys on
+        # func/ownContent/root (sysfan_count, sysfan1..sysfanN), the same
+        # place python-qnapstats reads them from.
+        inner = root.get("func", {}).get("ownContent", {}).get("root", {})
+        try:
+            fan_count = int(inner.get("sysfan_count", 0))
+        except (ValueError, TypeError):
+            fan_count = 0
+
+        for i in range(1, fan_count + 1):
             try:
-                rpm = int(val.get("speed_rpm", val.get("rpm", 0)))
-                results.append(FanStatus(fan_number=i + 1, speed_rpm=rpm))
-            except (ValueError, TypeError) as exc:
-                _LOGGER.debug("Skipping fan entry %d: %s", i, exc)
+                rpm = int(inner.get(f"sysfan{i}"))
+            except (ValueError, TypeError):
+                # A fan the NAS counts but gives no reading for.
+                continue
+            results.append(FanStatus(fan_number=i, speed_rpm=rpm))
 
         return results
 
