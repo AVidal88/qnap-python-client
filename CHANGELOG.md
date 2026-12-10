@@ -19,6 +19,13 @@ All notable changes to `qnap-client` will be documented here.
   `sysfan1`..`sysfanN`). Falls back to those when the block is absent.
   Tested against a real, sanitised sysinfo response
   (`tests/fixtures/quts_hero_sysinfo.xml`).
+- `get_network_interfaces()` reported 0 for rx/tx on QuTS hero
+  (TS-h1887XU-RP, h5.2.10 and h6.0.3). `chart_func=net_usage` has no `net`
+  block there, and returns only `authPassed` 0 to a delegated System
+  Monitoring account. Falls back to `chart_func=bandwidth`, which answers
+  both account types, when the `net` block is absent or empty. Tested
+  against a real, sanitised response
+  (`tests/fixtures/quts_hero_bandwidth.xml`).
 
 ## [1.1.3] - 2026-12-05
 

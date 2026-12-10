@@ -300,7 +300,18 @@ class QnapClient:
             {"chart_func": "net_usage", "disk_select": "all"},
         )
         bw_root = self._root(bw_text)
-        ifaces_bw: dict[str, dict] = bw_root.get("net", {})
+        ifaces_bw: dict[str, dict] = (
+            bw_root.get("net", {}) if isinstance(bw_root, dict) else {}
+        )
+        if not isinstance(ifaces_bw, dict) or not ifaces_bw:
+            # No net block (QuTS hero): ask the bandwidth chart instead. If
+            # this firmware doesn't serve that either, carry on with the
+            # sysinfo metadata alone, as before.
+            try:
+                ifaces_bw = await self._get_bandwidth_chart()
+            except (aiohttp.ClientResponseError, QnapAPIError) as exc:
+                _LOGGER.debug("Bandwidth chart unavailable: %s", exc)
+                ifaces_bw = {}
 
         # NIC metadata from sysinfo
         sys_text = await self._get(
@@ -392,6 +403,56 @@ class QnapClient:
                     )
                 )
 
+        return results
+
+    async def _get_bandwidth_chart(self) -> dict[str, dict]:
+        """Return per-interface rx/tx rates from the bandwidth chart.
+
+        Fallback for get_network_interfaces(), in the shape of the net block
+        it replaces. On QuTS hero (captured from a TS-h1887XU-RP on h5.2.10,
+        same on h6.0.3) chart_func=net_usage has no net block, and for a
+        delegated System Monitoring account it is just authPassed 0.
+        chart_func=bandwidth answers both account types: one entry per
+        interface under bandwidth_info, named by eth_index_list and
+        wlan_index_list. rx and tx there are bytes over bandwidth_interval
+        seconds, which is how python-qnapstats reads the same chart.
+        """
+        text = await self._get(
+            "/cgi-bin/management/chartReq.cgi", {"chart_func": "bandwidth"}
+        )
+        root = self._root(text)
+        info = root.get("bandwidth_info") if isinstance(root, dict) else None
+        if not isinstance(info, dict):
+            return {}
+
+        try:
+            interval = float(root.get("bandwidth_interval") or 5)
+        except (ValueError, TypeError):
+            interval = 5.0
+        if interval <= 0:
+            interval = 5.0
+
+        results: dict[str, dict] = {}
+        for prefix, list_key in (
+            ("eth", "eth_index_list"),
+            ("wlan", "wlan_index_list"),
+        ):
+            for num in str(info.get(list_key) or "").split(","):
+                name = f"{prefix}{num.strip()}"
+                entry = info.get(name)
+                if not num.strip() or not isinstance(entry, dict):
+                    continue
+                try:
+                    rx = float(entry.get("rx") or 0) / interval
+                    tx = float(entry.get("tx") or 0) / interval
+                except (ValueError, TypeError) as exc:
+                    _LOGGER.debug("Skipping bandwidth for %s: %s", name, exc)
+                    continue
+                results[name] = {
+                    "rx": rx,
+                    "tx": tx,
+                    "ip": entry.get("ipv4_addr") or "",
+                }
         return results
 
     async def get_drive_health(self) -> list[DriveHealth]:

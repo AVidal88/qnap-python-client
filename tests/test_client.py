@@ -21,6 +21,12 @@ LOGIN_URL = f"{BASE}/cgi-bin/authLogin.cgi"
 RE_SYSINFO = re.compile(r"http://192\.168\.1\.100:8080/cgi-bin/management/manaRequest\.cgi.*")
 RE_FIRM = re.compile(r"http://192\.168\.1\.100:8080/cgi-bin/sys/sysRequest\.cgi.*")
 RE_NET = re.compile(r"http://192\.168\.1\.100:8080/cgi-bin/management/chartReq\.cgi.*")
+RE_NET_USAGE = re.compile(
+    r"http://192\.168\.1\.100:8080/cgi-bin/management/chartReq\.cgi.*chart_func=net_usage.*"
+)
+RE_BANDWIDTH = re.compile(
+    r"http://192\.168\.1\.100:8080/cgi-bin/management/chartReq\.cgi.*chart_func=bandwidth.*"
+)
 
 LOGIN_OK = """<?xml version="1.0" encoding="UTF-8"?>
 <QDocRoot><authPassed>1</authPassed><authSid>abc123sid</authSid></QDocRoot>"""
@@ -224,6 +230,60 @@ HD_SMART_QTS52_FLAT = """<?xml version="1.0" encoding="UTF-8"?>
     </ownContent>
   </func>
 </QDocRoot>"""
+
+
+# What a TS-h1887XU-RP (QuTS hero) sends a delegated System Monitoring
+# account for chart_func=net_usage: authPassed 0 and nothing else, as HTTP 200.
+NET_USAGE_NO_NET_BLOCK = """<?xml version="1.0" encoding="UTF-8"?>
+<QDocRoot version="1.0"><authPassed>0</authPassed></QDocRoot>"""
+
+
+@pytest.mark.asyncio
+async def test_network_interfaces_quts_hero_bandwidth_chart(client: QnapClient) -> None:
+    """get_network_interfaces falls back to the bandwidth chart on QuTS hero.
+
+    Regression test: a TS-h1887XU-RP reported 0 rx/tx on every interface,
+    because chart_func=net_usage has no net block there. Both fixtures are
+    real responses from that NAS (QuTS hero h5.2.10) with the hostname and
+    addresses replaced. rx/tx in the bandwidth chart are bytes over a
+    5-second interval.
+    """
+    bandwidth = (FIXTURES / "quts_hero_bandwidth.xml").read_text(encoding="utf-8")
+    sysinfo = (FIXTURES / "quts_hero_sysinfo.xml").read_text(encoding="utf-8")
+    with aioresponses() as m:
+        m.post(LOGIN_URL, body=LOGIN_OK)
+        m.get(RE_NET_USAGE, body=NET_USAGE_NO_NET_BLOCK)
+        m.get(RE_BANDWIDTH, body=bandwidth)
+        m.get(RE_SYSINFO, body=sysinfo)
+        await client._ensure_session()
+        await client.login()
+        ifaces = await client.get_network_interfaces()
+    assert [i.name for i in ifaces] == ["eth0", "eth1", "eth2", "eth3", "eth4", "eth5"]
+    eth4 = next(i for i in ifaces if i.name == "eth4")
+    assert eth4.rx_bytes_per_sec == pytest.approx(24072227 / 5)
+    assert eth4.tx_bytes_per_sec == pytest.approx(3361669 / 5)
+    assert eth4.link_status == "Up"
+    assert eth4.max_speed == 25000
+    assert eth4.ip == "192.0.2.10"
+    eth0 = next(i for i in ifaces if i.name == "eth0")
+    assert eth0.rx_bytes_per_sec == 0.0
+    assert eth0.link_status == "Down"
+
+
+@pytest.mark.asyncio
+async def test_network_interfaces_no_bandwidth_chart(client: QnapClient) -> None:
+    """A NAS with neither chart still returns the sysinfo NIC metadata."""
+    with aioresponses() as m:
+        m.post(LOGIN_URL, body=LOGIN_OK)
+        m.get(RE_NET_USAGE, body=NET_USAGE_NO_NET_BLOCK)
+        m.get(RE_BANDWIDTH, status=404)
+        m.get(RE_SYSINFO, body=SYSINFO_NIC_META)
+        await client._ensure_session()
+        await client.login()
+        ifaces = await client.get_network_interfaces()
+    assert [i.name for i in ifaces] == ["eth0", "eth1"]
+    assert all(i.rx_bytes_per_sec == 0.0 for i in ifaces)
+    assert ifaces[0].link_status == "Up"
 
 
 @pytest.mark.asyncio
