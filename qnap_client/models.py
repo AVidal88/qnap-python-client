@@ -96,6 +96,16 @@ class FanStatus:
 
 
 @dataclass
+class PowerSupply:
+    """Reading for a single power supply unit."""
+
+    psu_number: int
+    status: str  # "ok" | "failed" | "removed"
+    temperature: int | None
+    fan_speed_rpm: int | None
+
+
+@dataclass
 class ExternalDrive:
     """Externally-connected USB / eSATA drive."""
 
@@ -128,5 +138,6 @@ class NasData:
     volumes: list[VolumeStats] = field(default_factory=list)
     firmware: FirmwareUpdate | None = None
     fans: list[FanStatus] = field(default_factory=list)
+    power_supplies: list[PowerSupply] = field(default_factory=list)
     external_drives: list[ExternalDrive] = field(default_factory=list)
     containers: list[Container] = field(default_factory=list)

@@ -68,6 +68,7 @@ QnapClient(
 | `get_volumes()` | `list[VolumeStats]` | Storage volume usage |
 | `get_firmware_update()` | `FirmwareUpdate` | Current + latest firmware version |
 | `get_fans()` | `list[FanStatus]` | Fan speed RPM (empty list if unsupported) |
+| `get_power_supplies()` | `list[PowerSupply]` | Status, temperature and fan speed per power supply (empty list if the NAS reports none) |
 | `get_external_drives()` | `list[ExternalDrive]` | External USB/eSATA drives |
 | `get_all()` | `NasData` | All of the above in parallel |
 
@@ -101,6 +102,7 @@ async with QnapClient(...) as client:
 | `VolumeStats` | `name`, `total_bytes`, `used_bytes`, `free_bytes`, `status` |
 | `FirmwareUpdate` | `current_version`, `latest_version` (None = up to date) |
 | `FanStatus` | `fan_number`, `speed_rpm` |
+| `PowerSupply` | `psu_number`, `status` (`ok`, `failed` or `removed`), `temperature`, `fan_speed_rpm` |
 | `ExternalDrive` | `name`, `total_bytes`, `used_bytes`, `free_bytes` |
 | `Container` | `id`, `name`, `status`, `image`, `type` |
 | `NasData` | All of the above combined |

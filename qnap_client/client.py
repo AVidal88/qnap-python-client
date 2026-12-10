@@ -25,6 +25,7 @@ from .models import (
     MemoryStats,
     NasData,
     NetworkInterface,
+    PowerSupply,
     SystemHealth,
     SystemInfo,
     VolumeStats,
@@ -592,6 +593,55 @@ class QnapClient:
 
         return results
 
+    async def get_power_supplies(self) -> list[PowerSupply]:
+        """Return power supply readings (empty list if the NAS reports none)."""
+        text = await self._get(
+            "/cgi-bin/management/manaRequest.cgi",
+            {"subfunc": "sysinfo", "hd": "no", "multicpu": "1"},
+        )
+        root = self._root(text)
+        inner = root.get("func", {}).get("ownContent", {}).get("root", {})
+
+        def _int(key: str) -> int | None:
+            try:
+                return int(inner.get(key))
+            except (ValueError, TypeError):
+                return None
+
+        # Models with redundant power supplies (captured from a TS-h1887XU-RP
+        # on QuTS hero h5.2.10) report each one as flat numbered keys on
+        # func/ownContent/root: Power{n}Status, Power{n}Temp (°C) and
+        # PowerFanStatus{n} (fan RPM). Models without them send none of these
+        # keys, so the list stays empty.
+        #
+        # Status is decoded the way the QTS System Status page does: 0 or
+        # above is OK, -1 is a failed supply (or a removed one, when its
+        # temperature and fan are also -1), and anything lower is a slot the
+        # model doesn't have.
+        results: list[PowerSupply] = []
+        i = 1
+        while (status := _int(f"Power{i}Status")) is not None:
+            temp = _int(f"Power{i}Temp")
+            fan = _int(f"PowerFanStatus{i}")
+            if status >= -1:
+                if status >= 0:
+                    state = "ok"
+                elif temp == -1 and fan == -1:
+                    state = "removed"
+                else:
+                    state = "failed"
+                results.append(
+                    PowerSupply(
+                        psu_number=i,
+                        status=state,
+                        temperature=temp if temp is not None and temp >= 0 else None,
+                        fan_speed_rpm=fan if fan is not None and fan >= 0 else None,
+                    )
+                )
+            i += 1
+
+        return results
+
     async def get_external_drives(self) -> list[ExternalDrive]:
         """Return stats for externally-connected drives (empty list if none)."""
         text = await self._get(
@@ -637,6 +687,7 @@ class QnapClient:
             volumes,
             firmware,
             fans,
+            power_supplies,
             external_drives,
         ) = await asyncio.gather(
             self.get_system_info(),
@@ -648,6 +699,7 @@ class QnapClient:
             self.get_volumes(),
             self.get_firmware_update(),
             self.get_fans(),
+            self.get_power_supplies(),
             self.get_external_drives(),
             return_exceptions=True,
         )
@@ -680,5 +732,6 @@ class QnapClient:
             volumes=_unwrap(volumes, [], "get_volumes"),
             firmware=_unwrap(firmware, None, "get_firmware_update"),
             fans=_unwrap(fans, [], "get_fans"),
+            power_supplies=_unwrap(power_supplies, [], "get_power_supplies"),
             external_drives=_unwrap(external_drives, [], "get_external_drives"),
         )

@@ -4,6 +4,14 @@ All notable changes to `qnap-client` will be documented here.
 
 ## [Unreleased]
 
+### Added
+- `get_power_supplies()` and a `PowerSupply` model, also on
+  `NasData.power_supplies` from `get_all()`. Models with redundant power
+  supplies (TS-h1887XU-RP, QuTS hero h5.2.10) report each one in the sysinfo
+  response as `Power{n}Status`, `Power{n}Temp` and `PowerFanStatus{n}`.
+  Returns an empty list on models that don't send those keys. Tested against
+  the real response in `tests/fixtures/quts_hero_sysinfo.xml`.
+
 ### Fixed
 - `get_fans()` returned an empty list on QuTS hero (TS-h1887XU-RP, h5.2.10
   and h6.0.3). The response has no `sysfan` block; fan speeds are flat

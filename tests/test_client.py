@@ -9,7 +9,7 @@ import pytest
 from aioresponses import aioresponses
 
 from qnap_client import QnapClient, QnapAuthError
-from qnap_client.models import DriveHealth, FanStatus, FirmwareUpdate, SystemHealth, NetworkInterface
+from qnap_client.models import DriveHealth, FanStatus, FirmwareUpdate, PowerSupply, SystemHealth, NetworkInterface
 
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -274,3 +274,73 @@ async def test_fans_quts_hero_flat_sysinfo_keys(client: QnapClient) -> None:
         FanStatus(fan_number=3, speed_rpm=7539),
         FanStatus(fan_number=4, speed_rpm=7592),
     ]
+
+
+@pytest.mark.asyncio
+async def test_power_supplies_quts_hero(client: QnapClient) -> None:
+    """get_power_supplies reads both supplies of a redundant-PSU model.
+
+    Same real sysinfo response as the fan test (TS-h1887XU-RP, QuTS hero
+    h5.2.10), which has two healthy power supplies.
+    """
+    body = (FIXTURES / "quts_hero_sysinfo.xml").read_text(encoding="utf-8")
+    with aioresponses() as m:
+        m.post(LOGIN_URL, body=LOGIN_OK)
+        m.get(RE_SYSINFO, body=body)
+        await client._ensure_session()
+        await client.login()
+        psus = await client.get_power_supplies()
+    assert psus == [
+        PowerSupply(psu_number=1, status="ok", temperature=40, fan_speed_rpm=2700),
+        PowerSupply(psu_number=2, status="ok", temperature=40, fan_speed_rpm=4440),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_power_supplies_failed_removed_and_absent(client: QnapClient) -> None:
+    """A failed, a removed and an absent supply are told apart.
+
+    The real response edited by hand, since the NAS it came from had two
+    healthy supplies: supply 1 failed with its sensors still reading,
+    supply 2 pulled out (status, temperature and fan all -1), and a third
+    slot the model doesn't have (status -2), which is left out.
+    """
+    body = (FIXTURES / "quts_hero_sysinfo.xml").read_text(encoding="utf-8")
+    for old, new in (
+        ("<Power1Status>0</Power1Status>", "<Power1Status>-1</Power1Status>"),
+        ("<Power2Temp>40</Power2Temp>", "<Power2Temp>-1</Power2Temp>"),
+        (
+            "<Power2Status>0</Power2Status>",
+            "<Power2Status>-1</Power2Status><Power3Status>-2</Power3Status>",
+        ),
+        (
+            "<PowerFanStatus2>4440</PowerFanStatus2>",
+            "<PowerFanStatus2>-1</PowerFanStatus2>",
+        ),
+    ):
+        assert old in body
+        body = body.replace(old, new)
+    with aioresponses() as m:
+        m.post(LOGIN_URL, body=LOGIN_OK)
+        m.get(RE_SYSINFO, body=body)
+        await client._ensure_session()
+        await client.login()
+        psus = await client.get_power_supplies()
+    assert psus == [
+        PowerSupply(psu_number=1, status="failed", temperature=40, fan_speed_rpm=2700),
+        PowerSupply(
+            psu_number=2, status="removed", temperature=None, fan_speed_rpm=None
+        ),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_power_supplies_not_reported(client: QnapClient) -> None:
+    """A model that sends no Power keys gives an empty list."""
+    with aioresponses() as m:
+        m.post(LOGIN_URL, body=LOGIN_OK)
+        m.get(RE_SYSINFO, body=HD_SMART_QTS52_FLAT)
+        await client._ensure_session()
+        await client.login()
+        psus = await client.get_power_supplies()
+    assert psus == []
