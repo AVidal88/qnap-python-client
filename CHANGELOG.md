@@ -2,7 +2,13 @@
 
 All notable changes to `qnap-client` will be documented here.
 
-## [1.2.0rc1] - Unreleased (pre-release, transport layer)
+## [1.2.0] - 2026-12-11
+
+Soak-tested 8 hours against real hardware (Aurora, TS-464eU, QTS 5.2.9)
+as `1.2.0rc1` via a HACS beta pre-release of the `qnap` integration before
+merging: zero regressions, zero flapping, exactly one error observed
+(the pre-existing Container Station issue noted below, confirmed to
+reproduce identically on this release's pre-rewrite predecessor).
 
 A from-scratch rebuild of the client's shared HTTP transport — how every
 request is sent and every failure is classified, not what is sent or what
