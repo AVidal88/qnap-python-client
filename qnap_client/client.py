@@ -414,9 +414,16 @@ class QnapClient:
         Returns after a recognized CGI acknowledgement. Check the device
         separately for completion. Raises QnapPowerRejectedError for a known
         CGI rejection and QnapPowerOutcomeUnknown when acceptance is unclear.
-        The request is never retried. The local SID is discarded, so log in
-        again before making another request. QTS workload checks remain the
-        caller's responsibility.
+        For an uncertain outcome, check the device's state before requesting
+        another power operation.
+
+        The client does not retry. If you supply an HTTP session, configure
+        its middleware to exclude the power POST from retries. Run this
+        operation without concurrent calls on this instance. Use a dedicated
+        client if monitoring runs concurrently.
+
+        The local SID is discarded, so log in again before making another
+        request. QTS workload checks remain the caller's responsibility.
         """
         await self._power_action("shutdown")
 
@@ -426,9 +433,16 @@ class QnapClient:
         Returns after a recognized CGI acknowledgement. Check the device
         separately for completion. Raises QnapPowerRejectedError for a known
         CGI rejection and QnapPowerOutcomeUnknown when acceptance is unclear.
-        The request is never retried. The local SID is discarded, so log in
-        again before making another request. QTS workload checks remain the
-        caller's responsibility.
+        For an uncertain outcome, check the device's state before requesting
+        another power operation.
+
+        The client does not retry. If you supply an HTTP session, configure
+        its middleware to exclude the power POST from retries. Run this
+        operation without concurrent calls on this instance. Use a dedicated
+        client if monitoring runs concurrently.
+
+        The local SID is discarded, so log in again before making another
+        request. QTS workload checks remain the caller's responsibility.
         """
         await self._power_action("restart")
 
