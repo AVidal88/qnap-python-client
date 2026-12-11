@@ -8,6 +8,7 @@ Uses a local aiohttp.web server so sequences of responses (e.g. 401 then
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import traceback
 
@@ -65,6 +66,13 @@ async def server(unused_tcp_port):
             )
         if request.path.startswith("/container-station/api/v3"):
             state.setdefault("cs_headers", []).append(dict(request.headers))
+            state.setdefault("cs_requests", []).append(
+                {
+                    "method": request.method,
+                    "path": request.path,
+                    "body": await request.text(),
+                }
+            )
             if state.get("cs_sequence"):
                 status, body = state["cs_sequence"].pop(0)
                 return web.Response(
@@ -376,5 +384,29 @@ async def test_container_action_bad_id_reports_typed_404(server):
         with pytest.raises(QnapAPIError) as caught:
             await cs.stop_container("stale-id-after-recreate", "docker")
         assert caught.value.http_status == 404
+    finally:
+        await client.close(logout=False)
+
+
+async def test_container_action_uses_the_real_api_contract(server):
+    # The actual Container Station v3 contract (extracted from its own web
+    # UI bundle, not guessable from the shape of the other v3 endpoints):
+    # one PUT to /v3/containers/{action} — no per-container URL segment at
+    # all — with the id grouped by type in the JSON body. Confirmed live
+    # against real hardware: the previous {type}/{id}/{action} URL 404'd
+    # unconditionally; this one returns a real task id.
+    port, state = server
+    state["cs_body"] = '{"data":{"taskID":"11111111-2222-3333-4444-555555555555"}}'
+    client = QnapClient("127.0.0.1", port, "user", PASSWORD)
+    try:
+        await client.login()
+        cs = ContainerStationClient(client)
+        await cs.start_container("abc123", "docker")
+
+        reqs = state["cs_requests"]
+        assert len(reqs) == 1
+        assert reqs[0]["method"] == "PUT"
+        assert reqs[0]["path"] == "/container-station/api/v3/containers/start"
+        assert json.loads(reqs[0]["body"]) == {"docker": ["abc123"]}
     finally:
         await client.close(logout=False)

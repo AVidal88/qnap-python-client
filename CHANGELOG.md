@@ -2,6 +2,36 @@
 
 All notable changes to `qnap-client` will be documented here.
 
+## [1.2.1] - 2026-12-11
+
+### Fixed
+- `ContainerStationClient.container_action()` (`start_container`/`stop_container`/
+  `restart_container`) 404'd against the real v3 API unconditionally,
+  regardless of container ID freshness — confirmed to predate 1.2.0's
+  transport rewrite, reproducing identically on the prior release.
+
+  The actual contract bears no resemblance to the URL structure every
+  other v3 endpoint uses: a single `PUT /v3/containers/{action}` (no
+  per-container path segment at all), with the container id grouped by
+  type in the JSON body, e.g. `{"docker": ["<id>"]}`. Found by
+  extracting it directly from Container Station's own web UI JavaScript
+  bundle — the request/response shape isn't guessable from the pattern
+  the other `/v3/containers/...` endpoints follow (which put the type,
+  not the id, in the URL, and pass the id via query params or body).
+
+  A 200 only means the action was *queued*; Container Station runs it as
+  an async task (`{"data": {"taskID": "..."}}`) and this does not wait
+  for or confirm the task's result — matching the existing fire-and-
+  forget contract these methods always had.
+
+  Confirmed live against real hardware (Aurora, TS-464eU): the old URL
+  404'd unconditionally; this one returns a real task id, and the task
+  reaches `state: "completed"`. Separately observed, and **not** part of
+  this fix: one specific container did not actually end up running after
+  a `completed` start task with no error — that looks like a container-
+  level issue on that NAS, not an API contract problem, and needs its
+  own investigation through Container Station's own UI/logs.
+
 ## [1.2.0] - 2026-12-11
 
 Soak-tested 8 hours against real hardware (Aurora, TS-464eU, QTS 5.2.9)

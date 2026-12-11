@@ -110,6 +110,15 @@ class ContainerStationClient:
         risk than retrying a read. Call login() and retry yourself if you
         want that; this always sends exactly one request.
 
+        The real API shape — found by extracting it from the Container
+        Station web UI's own JS bundle, since it doesn't match what any
+        reasonable guess from the URL structure of the other v3 endpoints
+        would suggest: a single PUT to ``/v3/containers/{action}`` (not a
+        per-container URL), with the id(s) grouped by type in the JSON
+        body, e.g. ``{"docker": ["<id>"]}``. A 200 only means the action
+        was *queued* — Container Station runs it as an async task and
+        returns a task ID; this does not wait for or confirm it finished.
+
         Args:
             container_id: Container ID from get_containers().
             container_type: "docker" or "lxc".
@@ -119,9 +128,7 @@ class ContainerStationClient:
             ValueError: If action is not valid.
             QnapAuthError: If authentication fails.
             QnapPermissionError: HTTP 403.
-            QnapAPIError: If the action fails (http_status carries the code,
-                e.g. 404 when the container was recreated and its old ID no
-                longer exists).
+            QnapAPIError: If the action fails (http_status carries the code).
             QnapConnectionError: On network failure.
         """
         if action not in ("start", "stop", "restart"):
@@ -129,8 +136,13 @@ class ContainerStationClient:
                 f"Invalid container action: {action!r}. Must be start, stop, or restart."
             )
 
-        url = f"{self._base_v3}/containers/{container_type}/{container_id}/{action}"
-        await self._client._request("POST", url, headers=self._bearer_headers())
+        url = f"{self._base_v3}/containers/{action}"
+        await self._client._request(
+            "PUT",
+            url,
+            headers={**self._bearer_headers(), "Content-Type": "application/json"},
+            data=json.dumps({container_type: [container_id]}),
+        )
 
     async def start_container(
         self, container_id: str, container_type: str = "docker"
