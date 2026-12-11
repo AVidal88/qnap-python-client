@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
-from typing import Any
+from typing import Any, Self
 
 import aiohttp
 import xmltodict
@@ -14,6 +14,7 @@ from .exceptions import (
     QnapAPIError,
     QnapAuthError,
     QnapConnectionError,
+    QnapPermissionError,
     QnapTimeoutError,
 )
 from .models import (
@@ -70,21 +71,38 @@ class QnapClient:
         self._base = f"{self._scheme}://{host}:{port}"
         self._session: aiohttp.ClientSession | None = None
         self._sid: str | None = None
+        self._relogin_lock = asyncio.Lock()
 
     # ------------------------------------------------------------------
     # Context manager
     # ------------------------------------------------------------------
 
-    async def __aenter__(self) -> "QnapClient":
-        await self._ensure_session()
-        await self.login()
+    async def __aenter__(self) -> Self:
+        try:
+            await self.login()
+        except BaseException:
+            await self.close(logout=False)
+            raise
         return self
 
-    async def __aexit__(self, *args: Any) -> None:
-        await self.logout()
-        if self._provided_session is None and self._session is not None:
-            await self._session.close()
-            self._session = None
+    async def __aexit__(self, *args: object) -> None:
+        await self.close()
+
+    async def close(self, *, logout: bool = True) -> None:
+        """Close an owned session, optionally without network I/O.
+
+        A supplied HTTP session is never closed. Use ``logout=False`` when
+        the NAS may already be unreachable, so closing the client sends no
+        further request.
+        """
+        try:
+            if logout:
+                await self.logout()
+        finally:
+            self._sid = None
+            if self._provided_session is None and self._session is not None:
+                await self._session.close()
+                self._session = None
 
     # ------------------------------------------------------------------
     # Session / auth
@@ -109,38 +127,34 @@ class QnapClient:
 
     async def login(self) -> None:
         """Authenticate and store the session ID (authSid)."""
-        session = await self._ensure_session()
+        self._sid = None
         pwd_b64 = base64.b64encode(self._password.encode()).decode()
-        url = f"{self._base}/cgi-bin/authLogin.cgi"
-        data = {"user": self._username, "pwd": pwd_b64}
-        try:
-            async with session.post(url, data=data) as resp:
-                text = await resp.text()
-        except aiohttp.ClientConnectorError as exc:
-            raise QnapConnectionError(f"Cannot connect to {self._base}: {exc}") from exc
-        except asyncio.TimeoutError as exc:
-            raise QnapTimeoutError(f"Login timed out for {self._base}") from exc
+        text = await self._request(
+            "POST",
+            f"{self._base}/cgi-bin/authLogin.cgi",
+            data={"user": self._username, "pwd": pwd_b64},
+        )
 
-        parsed = self._parse_xml(text)
-        auth_passed = parsed.get("QDocRoot", {}).get("authPassed", "0")
-        if str(auth_passed) != "1":
+        root = self._root(text)
+        if str(root.get("authPassed", "0")) != "1":
             raise QnapAuthError("Login failed — check username and password")
-
-        sid = parsed.get("QDocRoot", {}).get("authSid")
-        if not sid:
+        sid = root.get("authSid")
+        if not isinstance(sid, str) or not sid:
             raise QnapAuthError("Login succeeded but no authSid in response")
 
         self._sid = sid
-        _LOGGER.debug("Logged in; sid=%s", self._sid)
+        _LOGGER.debug("Logged in to QNAP")
 
     async def logout(self) -> None:
         """Invalidate the current session."""
         if self._sid is None:
             return
         try:
-            await self._get("/cgi-bin/authLogin.cgi", params={"logout": "1"})
-        except Exception:  # noqa: BLE001
-            pass
+            await self._get(
+                "/cgi-bin/authLogin.cgi", params={"logout": "1"}, allow_relogin=False
+            )
+        except Exception as exc:  # noqa: BLE001
+            _LOGGER.debug("Logout request failed, ignoring: %s", exc)
         finally:
             self._sid = None
 
@@ -148,32 +162,143 @@ class QnapClient:
     # HTTP helpers
     # ------------------------------------------------------------------
 
-    async def _get(self, path: str, params: dict[str, str] | None = None) -> str:
-        """GET a URL, appending the session SID, return response text."""
+    async def _get(
+        self,
+        path: str,
+        params: dict[str, str] | None = None,
+        *,
+        allow_relogin: bool = True,
+    ) -> str:
+        """GET a URL, appending the session SID, return response text.
+
+        See ``_with_relogin_retry`` for the retry behavior.
+        """
         if self._sid is None:
             raise QnapAuthError("Not logged in — call login() first")
+        return await self._with_relogin_retry(
+            lambda: self._get_once(path, params), allow_relogin=allow_relogin
+        )
+
+    async def _with_relogin_retry(
+        self, make_call: Any, *, allow_relogin: bool = True
+    ) -> str:
+        """Run ``make_call()``, retrying once after a fresh login on a 401.
+
+        QNAP sessions can be rejected for reasons that have nothing to do
+        with the caller's credentials being wrong — a delegated System
+        Monitoring account's session churns against some charts (see
+        disforw/python-qnap#1) — so a single transparent retry avoids
+        surfacing a spurious auth error on an otherwise healthy account.
+        Genuinely bad credentials still fail on the retry's own login()
+        call, so this never masks a real auth problem, and it never loops:
+        exactly one retry, then whatever happens, happens.
+
+        ``make_call`` is a zero-argument callable (typically a lambda) that
+        performs one request attempt; it is called again, fresh, on retry —
+        this matters for callers like ContainerStationClient that build a
+        Bearer header from the current SID, which only has the new value
+        once ``make_call`` is invoked again after the re-login.
+
+        ``allow_relogin=False`` skips the retry entirely — used by
+        logout(), where re-authenticating just to immediately log out
+        again is pointless.
+        """
+        try:
+            return await make_call()
+        except QnapAuthError:
+            if not allow_relogin:
+                raise
+            async with self._relogin_lock:
+                # Another concurrent call may have already fixed this while
+                # we were waiting for the lock.
+                if self._sid is None:
+                    await self.login()
+            return await make_call()
+
+    async def _get_once(self, path: str, params: dict[str, str] | None) -> str:
+        """Single GET attempt, no retry. Callers needing retry use _get()."""
         all_params = dict(params or {})
         all_params["sid"] = self._sid
+        return await self._request(
+            "GET",
+            f"{self._base}{path}",
+            session=self._active_session,
+            params=all_params,
+        )
 
-        url = f"{self._base}{path}"
+    def _check_status(self, status: int) -> None:
+        """Raise typed, sanitized exceptions — no response URLs, headers or bodies."""
+        if status == 401:
+            self._sid = None
+            raise QnapAuthError("Authentication rejected (HTTP 401)")
+        if status == 403:
+            raise QnapPermissionError("Permission denied (HTTP 403)")
+        if not 200 <= status < 300:
+            raise QnapAPIError(
+                f"QNAP request failed (HTTP {status})", http_status=status
+            )
+
+    async def _request(
+        self,
+        method: str,
+        url: str,
+        *,
+        session: aiohttp.ClientSession | None = None,
+        **kwargs: Any,
+    ) -> str:
+        """Send one request and sanitize failures from credential-bearing URLs.
+
+        Centralizes every HTTP call the client and ContainerStationClient
+        make: consistent timeout/SSL handling, no redirects (a misbehaving
+        or compromised redirect target must never receive the session ID
+        that _get() carries in its query string), and status/exception
+        handling that never lets a raw aiohttp exception — which can carry
+        the full request URL — escape to a caller or a log line.
+        """
+        if session is None:
+            session = await self._ensure_session()
+        if session.closed:
+            raise QnapConnectionError("HTTP session is closed")
         try:
-            async with self._active_session.get(url, params=all_params) as resp:
-                if resp.status == 401:
-                    self._sid = None
-                    raise QnapAuthError("Session expired (HTTP 401)")
-                resp.raise_for_status()
+            async with session.request(
+                method,
+                url,
+                timeout=self._timeout,
+                ssl=self._verify_ssl,
+                allow_redirects=False,
+                raise_for_status=False,
+                **kwargs,
+            ) as resp:
+                self._check_status(resp.status)
                 return await resp.text()
-        except aiohttp.ClientConnectorError as exc:
-            raise QnapConnectionError(f"Connection error: {exc}") from exc
-        except asyncio.TimeoutError as exc:
-            raise QnapTimeoutError("Request timed out") from exc
+        except aiohttp.ClientResponseError as exc:
+            # Can carry the request URL and headers; classify by status only.
+            try:
+                self._check_status(exc.status)
+            except (QnapAuthError, QnapPermissionError, QnapAPIError) as error:
+                raise error from None
+            raise QnapAPIError("Invalid HTTP response") from None
+        except TimeoutError:
+            raise QnapTimeoutError("QNAP request timed out") from None
+        except aiohttp.ClientError:
+            raise QnapConnectionError(
+                "QNAP connection failed or was interrupted"
+            ) from None
+        except UnicodeError:
+            # A non-UTF-8 response (seen live: disforw/qnap#20, QTS 5.2.10 on
+            # a TS-230) used to crash setup outright with a raw traceback.
+            # This turns it into a clean, catchable, typed error instead —
+            # it does not recover the data, which stays an honest unknown.
+            raise QnapAPIError("QNAP response could not be decoded") from None
 
     @staticmethod
     def _parse_xml(text: str) -> dict[str, Any]:
         try:
             return xmltodict.parse(text)  # type: ignore[no-any-return]
-        except Exception as exc:
-            raise QnapAPIError(f"Failed to parse XML response: {exc}") from exc
+        except Exception:  # noqa: BLE001
+            # The parser's own error can quote the offending text, which may
+            # include response content; omit it rather than leak it.
+            raise QnapAPIError("Failed to parse XML response") from None
 
     def _root(self, text: str) -> dict[str, Any]:
         return self._parse_xml(text).get("QDocRoot", {})
@@ -248,7 +373,9 @@ class QnapClient:
         root = self._root(text)
         inner = root.get("func", {}).get("ownContent", {}).get("root", root)
 
-        cpu_usage_str = inner.get("cpu_usage", root.get("cpu", {}).get("cpu_usage", "0"))
+        cpu_usage_str = inner.get(
+            "cpu_usage", root.get("cpu", {}).get("cpu_usage", "0")
+        )
         try:
             cpu_usage = float(str(cpu_usage_str).rstrip("%"))
         except (ValueError, TypeError):
@@ -277,7 +404,9 @@ class QnapClient:
         inner = root.get("func", {}).get("ownContent", {}).get("root", {})
 
         def _mb(key: str, inner_key: str) -> int:
-            raw = mem.get(key) if mem.get(key) is not None else inner.get(inner_key, "0")
+            raw = (
+                mem.get(key) if mem.get(key) is not None else inner.get(inner_key, "0")
+            )
             try:
                 return round(float(raw))
             except (ValueError, TypeError):
@@ -309,7 +438,7 @@ class QnapClient:
             # sysinfo metadata alone, as before.
             try:
                 ifaces_bw = await self._get_bandwidth_chart()
-            except (aiohttp.ClientResponseError, QnapAPIError) as exc:
+            except (QnapConnectionError, QnapTimeoutError, QnapAPIError) as exc:
                 _LOGGER.debug("Bandwidth chart unavailable: %s", exc)
                 ifaces_bw = {}
 
@@ -462,7 +591,12 @@ class QnapClient:
             {"subfunc": "sysinfo", "hd_smart": "1"},
         )
         root = self._root(text)
-        drives_raw = root.get("func", {}).get("ownContent", {}).get("hdList", {}).get("hdInfo", [])
+        drives_raw = (
+            root.get("func", {})
+            .get("ownContent", {})
+            .get("hdList", {})
+            .get("hdInfo", [])
+        )
 
         if isinstance(drives_raw, dict):
             drives_raw = [drives_raw]
@@ -538,9 +672,7 @@ class QnapClient:
         use_raw = root.get("volumeUseList", {}).get("volumeUse", [])
         if isinstance(use_raw, dict):
             use_raw = [use_raw]
-        use_by_value = {
-            u.get("volumeValue"): u for u in use_raw if isinstance(u, dict)
-        }
+        use_by_value = {u.get("volumeValue"): u for u in use_raw if isinstance(u, dict)}
 
         results: list[VolumeStats] = []
         for vol in vols_raw:

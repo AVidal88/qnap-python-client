@@ -2,6 +2,73 @@
 
 All notable changes to `qnap-client` will be documented here.
 
+## [1.2.0rc1] - Unreleased (pre-release, transport layer)
+
+A from-scratch rebuild of the client's shared HTTP transport — how every
+request is sent and every failure is classified, not what is sent or what
+data is parsed. No business-logic method's parsing behavior changed; the
+full existing test suite passes unmodified against this rewrite.
+
+### Fixed
+- The session ID (`authSid`) was logged at debug level on every login.
+  It doubles as the Bearer token for Container Station, so turning on
+  debug logging wrote a live credential into the log. No longer logged.
+- Every request followed redirects by default and used `raise_for_status()`,
+  whose exception carries the full request URL — including the session ID
+  in the query string. A compromised or misbehaving redirect target could
+  receive it, and a crash could leak it into a log or traceback. Redirects
+  are no longer followed at all; every exception is now built from the
+  status code alone, never from the raw response.
+- `login()` and `_get()` only caught `ClientConnectorError` and
+  `TimeoutError`; everything else `aiohttp` can raise (`ClientPayloadError`,
+  a mid-read disconnect, a decode failure) propagated as a raw, untyped
+  exception straight out of the library. All of it is now caught and
+  raised as the library's own typed errors.
+- A non-UTF-8 response crashed outright with an unhandled
+  `UnicodeDecodeError` (live report: #20, QTS 5.2.10 on a TS-230, failed
+  during setup). Now raises a clean `QnapAPIError` instead. This fixes the
+  crash; it does not establish why that firmware sends non-UTF-8 bytes.
+- HTTP 403 had no handling at all and fell through as an unexplained
+  error. New `QnapPermissionError`.
+- A failed login inside `async with QnapClient(...)` could leave a session
+  open with nothing to close it. `__aenter__` now rolls back cleanly on
+  any failure.
+- `ContainerStationClient` made its own, separate raw `aiohttp` calls —
+  no timeout handling at all, no redirect policy, inconsistent error
+  typing from the rest of the library. It now goes through the exact same
+  shared transport as every other method.
+
+### Added
+- `QnapClient.close(*, logout=True)` — unified session teardown, usable
+  with `logout=False` when the NAS may already be unreachable, so closing
+  the client sends no further request.
+- A single transparent retry-after-relogin on a 401 for read calls
+  (`QnapClient._get`, `ContainerStationClient.get_containers`). QNAP
+  sessions can be rejected for reasons unrelated to bad credentials — a
+  delegated System Monitoring account's session churns against some
+  charts (#1) — so one bounded retry avoids a spurious auth error on an
+  otherwise healthy account. Concurrent callers hitting a 401 at once
+  only trigger one actual re-login, not one per caller. Deliberately NOT
+  applied to `ContainerStationClient.container_action()` (start/stop/
+  restart) — retrying a mutating action after an unobserved session
+  change is a different, higher-stakes risk than retrying a read.
+- `QnapAPIError.http_status` — callers can branch on the status code
+  (e.g. a 404 after a container is recreated) without string-matching
+  the message.
+
+### Known issue found during this work (pre-existing, not introduced here)
+- `ContainerStationClient.container_action()` (start/stop/restart)
+  currently returns HTTP 404 against a live NAS (confirmed on Aurora,
+  QTS 5.2.9, both on this branch and on released `main` with a guaranteed-
+  fresh container ID) regardless of ID freshness. A probe of
+  `GET /v3/containers/{id}` returns a real validation error
+  (`CommonContainerParam.Ctype` / `oneof`) rather than a blank 404,
+  meaning the actual v3 API shape for a single container differs from
+  what both the old and new code construct. Not fixed in this branch —
+  it is independent of the transport change (reproduces identically on
+  unmodified `main`) and needs its own investigation into the real
+  endpoint/parameter shape.
+
 ## [Unreleased]
 
 ### Added

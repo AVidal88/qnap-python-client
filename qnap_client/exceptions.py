@@ -11,6 +11,10 @@ class QnapAuthError(QnapError):
     """Authentication failed — bad credentials or session expired."""
 
 
+class QnapPermissionError(QnapError):
+    """The authenticated account lacks permission for the request (HTTP 403)."""
+
+
 class QnapConnectionError(QnapError):
     """Could not connect to the NAS."""
 
@@ -20,4 +24,13 @@ class QnapTimeoutError(QnapError):
 
 
 class QnapAPIError(QnapError):
-    """NAS returned an unexpected or malformed response."""
+    """NAS returned an unexpected or malformed response.
+
+    ``http_status`` is set when the failure came from an HTTP status code
+    (as opposed to a parse failure), so callers can branch on it (e.g. a
+    404 after a container is recreated) without string-matching the message.
+    """
+
+    def __init__(self, *args: object, http_status: int | None = None) -> None:
+        super().__init__(*args)
+        self.http_status = http_status
