@@ -10,6 +10,8 @@ from .exceptions import (
     QnapConnectionError,
     QnapError,
     QnapPermissionError,
+    QnapPowerOutcomeUnknown,
+    QnapPowerRejectedError,
     QnapTimeoutError,
 )
 from .models import (
@@ -38,6 +40,8 @@ __all__ = [  # noqa: RUF022 - grouped by kind (client/exceptions/models), not al
     "QnapError",
     "QnapAuthError",
     "QnapPermissionError",
+    "QnapPowerOutcomeUnknown",
+    "QnapPowerRejectedError",
     "QnapConnectionError",
     "QnapTimeoutError",
     "QnapAPIError",

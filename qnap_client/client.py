@@ -5,7 +5,8 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
-from typing import Any, Self
+from typing import Any, Literal, Self
+from xml.etree import ElementTree
 
 import aiohttp
 import xmltodict
@@ -15,6 +16,8 @@ from .exceptions import (
     QnapAuthError,
     QnapConnectionError,
     QnapPermissionError,
+    QnapPowerOutcomeUnknown,
+    QnapPowerRejectedError,
     QnapTimeoutError,
 )
 from .models import (
@@ -73,6 +76,7 @@ class QnapClient:
         self._session: aiohttp.ClientSession | None = None
         self._sid: str | None = None
         self._relogin_lock = asyncio.Lock()
+        self._power_lock = asyncio.Lock()
 
     # ------------------------------------------------------------------
     # Context manager
@@ -303,6 +307,130 @@ class QnapClient:
 
     def _root(self, text: str) -> dict[str, Any]:
         return self._parse_xml(text).get("QDocRoot", {})
+
+    async def _power_action(self, action: Literal["shutdown", "restart"]) -> None:
+        """Send one power request and inspect its response without retrying."""
+        async with self._power_lock:
+            sid = self._sid
+            if sid is None:
+                raise QnapAuthError("Not logged in — call login() first")
+
+            # Consume the SID before yielding so logout cannot reuse it
+            # while QTS is processing the power request.
+            self._sid = None
+            try:
+                response = await self._request(
+                    "POST",
+                    f"{self._base}/cgi-bin/sys/sysRequest.cgi",
+                    params={
+                        "sid": sid,
+                        "subfunc": "power_mgmt",
+                        "apply": action,
+                    },
+                )
+            except QnapTimeoutError:
+                raise QnapPowerOutcomeUnknown(
+                    "Power request outcome is unknown after a timeout",
+                    reason="timeout",
+                ) from None
+            except QnapConnectionError:
+                raise QnapPowerOutcomeUnknown(
+                    "Power request outcome is unknown after a connection failure",
+                    reason="connection_failure",
+                ) from None
+            except QnapAPIError as error:
+                if error.http_status is not None and 400 <= error.http_status < 500:
+                    raise
+                raise QnapPowerOutcomeUnknown(
+                    "Power request outcome is unknown after an unexpected response",
+                    reason="http_response"
+                    if error.http_status is not None
+                    else "invalid_response",
+                    http_status=error.http_status,
+                ) from None
+            finally:
+                # Clear local authentication on cancellation as on any outcome.
+                self._sid = None
+
+            if not response.strip():
+                raise QnapPowerOutcomeUnknown(
+                    "QTS returned an empty power response", reason="empty_response"
+                )
+            try:
+                if "<!DOCTYPE" in response or "<!ENTITY" in response:
+                    raise ElementTree.ParseError("Unsupported declaration")
+                root = ElementTree.fromstring(response)
+            except ElementTree.ParseError:
+                raise QnapPowerOutcomeUnknown(
+                    "QTS returned an invalid power response", reason="invalid_response"
+                ) from None
+            if root.tag != "QDocRoot":
+                raise QnapPowerOutcomeUnknown(
+                    "QTS returned an unexpected power response document",
+                    reason="unexpected_document",
+                )
+
+            auth_nodes = list(root.iter("authPassed"))
+            result_nodes = list(root.iter("setting_result"))
+            if (
+                len(auth_nodes) == 1
+                and len(result_nodes) <= 1
+                and all(
+                    node in root and not node.attrib and len(node) == 0
+                    for node in auth_nodes + result_nodes
+                )
+                and root.find(".//PermissionDeny") is None
+                and root.find(".//errorValue") is None
+                and all(not node.tag.startswith("{") for node in root.iter())
+            ):
+                auth_passed = (auth_nodes[0].text or "").strip()
+                setting_result = (
+                    (result_nodes[0].text or "").strip() if result_nodes else None
+                )
+                # Known QTS acknowledgement format. It says nothing about
+                # whether the NAS completed the physical transition.
+                if auth_passed == "1" and setting_result == "0":
+                    return
+                if auth_passed == "1" and setting_result == "-1":
+                    raise QnapPowerRejectedError(
+                        "QTS reported a negative power setting result",
+                        reason="setting_failed",
+                    )
+                if auth_passed == "0" and not result_nodes:
+                    # The CGI uses this response for both session and permission
+                    # rejection before dispatching the power action.
+                    raise QnapPowerRejectedError(
+                        "QTS rejected authentication or power permissions",
+                        reason="authentication_or_permission",
+                    )
+            raise QnapPowerOutcomeUnknown(
+                "QTS returned XML with an unrecognized power acknowledgement",
+                reason="unrecognized_response",
+            )
+
+    async def shutdown(self) -> None:
+        """Request shutdown through the authenticated QTS power CGI.
+
+        Returns after a recognized CGI acknowledgement. Check the device
+        separately for completion. Raises QnapPowerRejectedError for a known
+        CGI rejection and QnapPowerOutcomeUnknown when acceptance is unclear.
+        The request is never retried. The local SID is discarded, so log in
+        again before making another request. QTS workload checks remain the
+        caller's responsibility.
+        """
+        await self._power_action("shutdown")
+
+    async def reboot(self) -> None:
+        """Request reboot through the authenticated QTS power CGI.
+
+        Returns after a recognized CGI acknowledgement. Check the device
+        separately for completion. Raises QnapPowerRejectedError for a known
+        CGI rejection and QnapPowerOutcomeUnknown when acceptance is unclear.
+        The request is never retried. The local SID is discarded, so log in
+        again before making another request. QTS workload checks remain the
+        caller's responsibility.
+        """
+        await self._power_action("restart")
 
     # ------------------------------------------------------------------
     # Public API
