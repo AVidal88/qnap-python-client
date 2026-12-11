@@ -66,6 +66,7 @@ QnapClient(
 | `get_network_interfaces()` | `list[NetworkInterface]` | Per-interface RX/TX rates |
 | `get_drive_health()` | `list[DriveHealth]` | S.M.A.R.T. status + temperature per drive |
 | `get_volumes()` | `list[VolumeStats]` | Storage volume usage |
+| `get_storage_pools()` | `list[StoragePool]` | Capacity, usage and health per storage pool (empty list if the NAS reports none) |
 | `get_firmware_update()` | `FirmwareUpdate` | Current + latest firmware version |
 | `get_fans()` | `list[FanStatus]` | Fan speed RPM (empty list if unsupported) |
 | `get_power_supplies()` | `list[PowerSupply]` | Status, temperature and fan speed per power supply (empty list if the NAS reports none) |
@@ -100,6 +101,7 @@ async with QnapClient(...) as client:
 | `NetworkInterface` | `name`, `mac`, `ip`, `rx_bytes_per_sec`, `tx_bytes_per_sec` |
 | `DriveHealth` | `drive_number`, `model`, `health`, `temperature` |
 | `VolumeStats` | `name`, `total_bytes`, `used_bytes`, `free_bytes`, `status` |
+| `StoragePool` | `pool_id`, `status` (0 = Ready), `total_bytes`, `used_bytes`, `free_bytes`, `alert_threshold_percent`, `over_threshold`, `is_ssd` |
 | `FirmwareUpdate` | `current_version`, `latest_version` (None = up to date) |
 | `FanStatus` | `fan_number`, `speed_rpm` |
 | `PowerSupply` | `psu_number`, `status` (`ok`, `failed` or `removed`), `temperature`, `fan_speed_rpm` |

@@ -114,6 +114,14 @@ full existing test suite passes unmodified against this rewrite.
   response as `Power{n}Status`, `Power{n}Temp` and `PowerFanStatus{n}`.
   Returns an empty list on models that don't send those keys. Tested against
   the real response in `tests/fixtures/quts_hero_sysinfo.xml`.
+- `get_storage_pools()` and a `StoragePool` model, also on
+  `NasData.storage_pools` from `get_all()`: each pool's status, size, used
+  and free space, alert threshold and whether it is over it, and whether it
+  is an SSD pool. Read from `disk/disk_manage.cgi?func=extra_get`, one
+  request for the list of pools and one per pool (TS-h1887XU-RP, QuTS hero
+  h5.2.10 and h6.0.3, where each is a ZFS pool). Returns an empty list when
+  the NAS reports no pools. Tested against real, sanitised responses
+  (`tests/fixtures/quts_hero_pool_*.xml`).
 
 ### Fixed
 - `get_fans()` returned an empty list on QuTS hero (TS-h1887XU-RP, h5.2.10

@@ -27,6 +27,7 @@ from .models import (
     NasData,
     NetworkInterface,
     PowerSupply,
+    StoragePool,
     SystemHealth,
     SystemInfo,
     VolumeStats,
@@ -703,6 +704,73 @@ class QnapClient:
             )
         return results
 
+    async def get_storage_pools(self) -> list[StoragePool]:
+        """Return storage pool capacity and health (empty list if none).
+
+        Captured from a TS-h1887XU-RP on QuTS hero h5.2.10, same on h6.0.3,
+        where a pool is a ZFS pool. disk_manage.cgi?func=extra_get with
+        extra_pool_index=1 lists the pool IDs as Pool_Index/row, and with
+        Pool_Info=1&poolID={n} gives one row of figures for that pool. Both
+        answer a delegated System Monitoring account. A NAS that doesn't
+        serve the index gives an empty list.
+        """
+        try:
+            text = await self._get(
+                "/cgi-bin/disk/disk_manage.cgi",
+                {"func": "extra_get", "extra_pool_index": "1"},
+            )
+            index_rows = self._pool_rows(text)
+        except (aiohttp.ClientResponseError, QnapAPIError) as exc:
+            _LOGGER.debug("Storage pool index unavailable: %s", exc)
+            return []
+
+        pool_ids: list[int] = []
+        for row in index_rows:
+            try:
+                pool_ids.append(int(row.get("poolID")))
+            except (ValueError, TypeError):
+                continue
+
+        pools = await asyncio.gather(*(self._get_storage_pool(i) for i in pool_ids))
+        return [pool for pool in pools if pool is not None]
+
+    async def _get_storage_pool(self, pool_id: int) -> StoragePool | None:
+        """Return one storage pool, or None if the NAS has no figures for it."""
+        text = await self._get(
+            "/cgi-bin/disk/disk_manage.cgi",
+            {"func": "extra_get", "Pool_Info": "1", "poolID": str(pool_id)},
+        )
+        rows = self._pool_rows(text)
+        if not rows:
+            return None
+        row = rows[0]
+
+        def _int(key: str) -> int | None:
+            try:
+                return int(row.get(key))
+            except (ValueError, TypeError):
+                return None
+
+        return StoragePool(
+            pool_id=pool_id,
+            status=_int("pool_status"),
+            total_bytes=_int("capacity_bytes") or 0,
+            used_bytes=_int("allocated_bytes") or 0,
+            free_bytes=_int("freesize_bytes") or 0,
+            alert_threshold_percent=_int("pool_threshold"),
+            over_threshold=bool(_int("pool_over_threshold")),
+            is_ssd=_int("is_ssd_pool") == 1,
+        )
+
+    def _pool_rows(self, text: str) -> list[dict[str, Any]]:
+        """Return the Pool_Index rows of a disk_manage.cgi response."""
+        root = self._root(text)
+        index = root.get("Pool_Index") if isinstance(root, dict) else None
+        rows = index.get("row", []) if isinstance(index, dict) else []
+        if isinstance(rows, dict):
+            rows = [rows]
+        return [row for row in rows if isinstance(row, dict)]
+
     async def get_firmware_update(self) -> FirmwareUpdate:
         """Return current and available firmware version."""
         text = await self._get(
@@ -878,6 +946,7 @@ class QnapClient:
             network_interfaces,
             drives,
             volumes,
+            storage_pools,
             firmware,
             fans,
             power_supplies,
@@ -890,6 +959,7 @@ class QnapClient:
             self.get_network_interfaces(),
             self.get_drive_health(),
             self.get_volumes(),
+            self.get_storage_pools(),
             self.get_firmware_update(),
             self.get_fans(),
             self.get_power_supplies(),
@@ -923,6 +993,7 @@ class QnapClient:
             ),
             drives=_unwrap(drives, [], "get_drive_health"),
             volumes=_unwrap(volumes, [], "get_volumes"),
+            storage_pools=_unwrap(storage_pools, [], "get_storage_pools"),
             firmware=_unwrap(firmware, None, "get_firmware_update"),
             fans=_unwrap(fans, [], "get_fans"),
             power_supplies=_unwrap(power_supplies, [], "get_power_supplies"),

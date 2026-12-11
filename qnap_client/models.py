@@ -80,6 +80,20 @@ class VolumeStats:
 
 
 @dataclass
+class StoragePool:
+    """Capacity and health of a single storage pool."""
+
+    pool_id: int
+    status: int | None  # 0 is Ready; None if the NAS didn't send one
+    total_bytes: int
+    used_bytes: int
+    free_bytes: int
+    alert_threshold_percent: int | None = None
+    over_threshold: bool = False
+    is_ssd: bool = False
+
+
+@dataclass
 class FirmwareUpdate:
     """Firmware version info."""
 
@@ -136,6 +150,7 @@ class NasData:
     network_interfaces: list[NetworkInterface] = field(default_factory=list)
     drives: list[DriveHealth] = field(default_factory=list)
     volumes: list[VolumeStats] = field(default_factory=list)
+    storage_pools: list[StoragePool] = field(default_factory=list)
     firmware: FirmwareUpdate | None = None
     fans: list[FanStatus] = field(default_factory=list)
     power_supplies: list[PowerSupply] = field(default_factory=list)

@@ -9,7 +9,7 @@ import pytest
 from aioresponses import aioresponses
 
 from qnap_client import QnapClient, QnapAuthError
-from qnap_client.models import DriveHealth, FanStatus, FirmwareUpdate, PowerSupply, SystemHealth, NetworkInterface
+from qnap_client.models import DriveHealth, FanStatus, FirmwareUpdate, PowerSupply, StoragePool, SystemHealth, NetworkInterface
 
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -26,6 +26,15 @@ RE_NET_USAGE = re.compile(
 )
 RE_BANDWIDTH = re.compile(
     r"http://192\.168\.1\.100:8080/cgi-bin/management/chartReq\.cgi.*chart_func=bandwidth.*"
+)
+RE_POOL_INDEX = re.compile(
+    r"http://192\.168\.1\.100:8080/cgi-bin/disk/disk_manage\.cgi.*extra_pool_index=1.*"
+)
+RE_POOL_INFO_1 = re.compile(
+    r"http://192\.168\.1\.100:8080/cgi-bin/disk/disk_manage\.cgi.*[?&]poolID=1(&.*)?$"
+)
+RE_POOL_INFO_2 = re.compile(
+    r"http://192\.168\.1\.100:8080/cgi-bin/disk/disk_manage\.cgi.*[?&]poolID=2(&.*)?$"
 )
 
 LOGIN_OK = """<?xml version="1.0" encoding="UTF-8"?>
@@ -404,3 +413,88 @@ async def test_power_supplies_not_reported(client: QnapClient) -> None:
         await client.login()
         psus = await client.get_power_supplies()
     assert psus == []
+
+
+@pytest.mark.asyncio
+async def test_storage_pools_quts_hero(client: QnapClient) -> None:
+    """get_storage_pools reads both ZFS pools of a QuTS hero NAS.
+
+    The fixtures are real responses from a TS-h1887XU-RP (QuTS hero
+    h5.2.10) with the hostname replaced and the list of installed apps
+    removed: the pool index, then one Pool_Info response per pool. Pool 1 is
+    an SSD mirror, pool 2 the hard drive pool.
+    """
+    with aioresponses() as m:
+        m.post(LOGIN_URL, body=LOGIN_OK)
+        m.get(
+            RE_POOL_INDEX,
+            body=(FIXTURES / "quts_hero_pool_index.xml").read_text(encoding="utf-8"),
+        )
+        m.get(
+            RE_POOL_INFO_1,
+            body=(FIXTURES / "quts_hero_pool_info_1.xml").read_text(encoding="utf-8"),
+        )
+        m.get(
+            RE_POOL_INFO_2,
+            body=(FIXTURES / "quts_hero_pool_info_2.xml").read_text(encoding="utf-8"),
+        )
+        await client._ensure_session()
+        await client.login()
+        pools = await client.get_storage_pools()
+    assert pools == [
+        StoragePool(
+            pool_id=1,
+            status=0,
+            total_bytes=2800318676992,
+            used_bytes=555628394577,
+            free_bytes=1964658414716,
+            alert_threshold_percent=80,
+            over_threshold=False,
+            is_ssd=True,
+        ),
+        StoragePool(
+            pool_id=2,
+            status=0,
+            total_bytes=152832116260864,
+            used_bytes=97793119860275,
+            free_bytes=47397390587546,
+            alert_threshold_percent=80,
+            over_threshold=False,
+            is_ssd=False,
+        ),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_storage_pools_not_reported(client: QnapClient) -> None:
+    """A NAS with no pool index gives an empty list, however it says so."""
+    with aioresponses() as m:
+        m.post(LOGIN_URL, body=LOGIN_OK)
+        m.get(RE_POOL_INDEX, body=HEALTH_OK)
+        m.get(RE_POOL_INDEX, status=404)
+        m.get(RE_POOL_INDEX, body="Not found")
+        await client._ensure_session()
+        await client.login()
+        assert await client.get_storage_pools() == []
+        assert await client.get_storage_pools() == []
+        assert await client.get_storage_pools() == []
+
+
+@pytest.mark.asyncio
+async def test_storage_pools_skips_pool_without_figures(client: QnapClient) -> None:
+    """A pool the index lists but Pool_Info has no row for is left out."""
+    with aioresponses() as m:
+        m.post(LOGIN_URL, body=LOGIN_OK)
+        m.get(
+            RE_POOL_INDEX,
+            body=(FIXTURES / "quts_hero_pool_index.xml").read_text(encoding="utf-8"),
+        )
+        m.get(RE_POOL_INFO_1, body=HEALTH_OK)
+        m.get(
+            RE_POOL_INFO_2,
+            body=(FIXTURES / "quts_hero_pool_info_2.xml").read_text(encoding="utf-8"),
+        )
+        await client._ensure_session()
+        await client.login()
+        pools = await client.get_storage_pools()
+    assert [pool.pool_id for pool in pools] == [2]
